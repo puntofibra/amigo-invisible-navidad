@@ -17,7 +17,7 @@ const BROWSER_KEY='aip-admin-browser-key-v1';
 const browserKey=()=>{try{return localStorage.getItem(BROWSER_KEY)||'';}catch{return '';}};
 function localCall(){throw Error('El sitio público no admite un sorteo local.');}
 async function remote(action,input){
- const allowed=['login','changeFirst','view','wishes','message','pick','pairExchange','ownerFinish','register','removeParticipant','exclude','removeRule','startTable'];
+ const allowed=['login','changeFirst','view','wishes','message','pick','pairExchange','ownerFinish','register','removeParticipant','exclude','removeRule','startTable','resetTable'];
  if(!allowed.includes(action))return {error:'Acción no disponible en este acceso.'};
  try{
   const res=await fetch(window.AIP_HTTP,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,input:{...input,deviceKey:browserKey()}}),signal:AbortSignal.timeout(18000)});
@@ -66,6 +66,7 @@ function validateNotice(field){
   case 'name':return 'Escribe un nombre para el grupo.';
   case 'budget':return 'Introduce un presupuesto entre 1 y 1.000 €.';
   case 'date':return 'Introduce una fecha válida.';
+  case 'confirm':return 'Escribe VACIAR para confirmar el reinicio.';
   case 'text':return 'Escribe un mensaje antes de enviarlo.';
   default:return 'Revisa el campo marcado para continuar.';
  }
@@ -115,6 +116,7 @@ function tableMarkup(){
  (t.slots.length?'<div class="paper-grid" aria-label="Papelitos que quedan">'+t.slots.map((x,i)=>paperMarkup(x,Number(x)||i,canPick)).join('')+'</div>':'<div class="table-empty"><span aria-hidden="true">✧</span><p>'+(t.total?'La mesa ya está vacía':'Añade a los participantes para preparar la mesa')+'</p></div>')+'</div>'+
  '<div class="table-footer"><span class="table-count" aria-live="polite"><b>'+t.slots.length+'</b> '+(t.slots.length===1?'papelito':'papelitos')+' de '+t.total+'</span><div class="table-actions">'+
  (board.admin&&!board.drawn?btn('start-table','Empieza el sorteo','gold'):'')+
+  (server&&board.admin&&(board.drawn||board.people.length)?btn('reset-table','Reiniciar mesa','danger outline'):'')+
  (board.recipient?btn('reveal','Volver a ver mi papelito','gold'):'')+
  (t.live&&t.slots.length?btn('refresh','Actualizar mesa','outline'):'')+'</div></div></section>';
 }
@@ -192,7 +194,12 @@ function removePerson(el){
  if(!person||!board.admin||board.drawn||person.id===board.me)return;
  modal('Eliminar a '+esc(person.name),' <p class="prose">Se retirará de este grupo y su acceso dejará de funcionar. También se quitarán sus exclusiones. No se tocarán los demás participantes.</p><form class="form" data-form="removeParticipant"><input type="hidden" name="id" value="'+esc(person.id)+'"><div class="actions"><button type="button" class="btn outline" data-action="close">Cancelar</button><button type="submit" class="btn danger outline">Confirmar eliminación</button></div></form>');
 }
+function resetTableDialog(){
+ if(!server||!board?.admin||(!board.drawn&&!board.people.length))return;
+ modal('¿Reiniciar la mesa?','<p class="prose">Se borrarán todos los participantes, sus accesos, los papelitos, los resultados, los deseos, las exclusiones y los mensajes. La mesa quedará cerrada y vacía. Tu cuenta de admin y el enlace seguirán funcionando.</p><p class="prose"><strong>No se puede deshacer.</strong></p><form class="form" data-form="resetTable"><label>Escribe VACIAR para confirmar<input name="confirm" autocomplete="off" required maxlength="6" pattern="VACIAR" autocapitalize="characters"></label><div class="actions"><button type="button" class="btn outline" data-action="close">Cancelar</button><button type="submit" class="btn danger outline">Vaciar y reiniciar</button></div></form>');
+}
 const actions={
+ 'reset-table':resetTableDialog,
  'remove-participant':removePerson,
  close,create,'sign-in':signIn,'pair-issue':()=>execute(()=>request('pairIssue')),'owner-recover':()=>execute(()=>request('ownerBegin')),'sign-out':()=>{active=null;board=null;groups=[];write(listKey(),[]);change('home');toast('Sesión cerrada en este dispositivo.');},register,'share-entry':shareEntry,
  'start-table':()=>execute(async()=>{await request('startTable');change('home');toast('Mesa abierta. Ya se puede elegir un papelito.');}),
@@ -216,7 +223,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-action],[d
 });
 document.addEventListener('submit',e=>{const a=e.target.dataset.form;if(!a)return;e.preventDefault();
   const d=Object.fromEntries(new FormData(e.target));if(a==='wishes')d.list=d.list.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(a==='message')d.thread=thread;
-  execute(async()=>{const r=await request(a,d);if(r.changeRequired||r.needsOwnerPin)return;if(a==='register'||a==='removeParticipant'){close();change('people');toast(a==='register'?'Participante registrado.':'Participante eliminado.');return;}if(['create','login','setupPin','changeFirst','ownerFinish'].includes(a)){close();change('home');toast({create:'Grupo creado.',login:'Has iniciado sesión.',setupPin:'PIN guardado.',changeFirst:'PIN cambiado. Ya puedes entrar con él.',ownerFinish:'PIN de admin guardado. Ya puedes entrar.'}[a]);}
+  execute(async()=>{const r=await request(a,d);if(r.changeRequired||r.needsOwnerPin)return;if(a==='resetTable'){close();thread='gift';change('home');toast('Mesa vacía. Ya puedes añadir participantes nuevos.');return;}if(a==='register'||a==='removeParticipant'){close();change('people');toast(a==='register'?'Participante registrado.':'Participante eliminado.');return;}if(['create','login','setupPin','changeFirst','ownerFinish'].includes(a)){close();change('home');toast({create:'Grupo creado.',login:'Has iniciado sesión.',setupPin:'PIN guardado.',changeFirst:'PIN cambiado. Ya puedes entrar con él.',ownerFinish:'PIN de admin guardado. Ya puedes entrar.'}[a]);}
     else toast(a==='message'?'Mensaje enviado.':a==='exclude'?'Exclusión guardada.':'Deseos guardados.');});
 });
 $('#new').addEventListener('click',create);$('#sound').addEventListener('click',()=>{soundOn(!sound);if(sound)chime();toast(sound?'Sonido activado.':'Sonido silenciado.');});soundOn();
