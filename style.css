@@ -27,7 +27,7 @@ body{background:radial-gradient(ellipse at 86% 0%,#4b1628 0,transparent 58rem),v
 .paper-face{position:absolute;inset:0;display:grid;place-items:center;background:repeating-linear-gradient(90deg,#ac704412 0 1px,transparent 1px 5px),linear-gradient(137deg,#fff1ce,#f3d9aa 56%,#c99764);border:1px solid #ffdcaf;box-shadow:1px 6px 10px #2b071599,0 0 0 1px #b07e4880 inset;border-radius:5px;overflow:hidden}
 .paper-fold{position:absolute;inset:0 0 35%;background:linear-gradient(168deg,#fff7df,#e8ba84);clip-path:polygon(0 0,100% 0,100% 18%,52% 96%,48% 96%,0 18%);box-shadow:0 6px 12px #a06a34}
 .paper-wax{position:absolute;top:38%;left:50%;translate:-50% -11%;width:26px;height:26px;display:grid;place-items:center;border-radius:47% 54% 47% 54%;background:radial-gradient(circle at 35% 20%,#c85b59,#8d2736 66%,#5f1428);border:1px solid #e6957e;color:#ffe3a7;box-shadow:1px 2px 6px #8c4f3655;font:15px var(--serif)}
-.paper-num{position:absolute;right:5px;bottom:3px;color:#714325;font:700 8px system-ui;letter-spacing:.09em}
+
 .paper-picked{animation:paperlift .44s cubic-bezier(.36,.03,.24,1) both;z-index:4}
 .table-empty{position:relative;text-align:center;color:#ffdfca}.table-empty span{color:#ffc984;font:38px var(--serif)}.table-empty p{margin:2px 0 0;font-size:13px}
 .table-footer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;flex-wrap:wrap}
