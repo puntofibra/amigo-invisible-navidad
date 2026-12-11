@@ -35,7 +35,41 @@ async function request(a,d={}){
   if(r.session){active={id:board.id,token:r.session,name:board.name};groups=r.groups||[active,...groups.filter(g=>g.id!==active.id)];write(listKey(),groups);}
   paint();return r;
 }
-function toast(text,err=false){const t=$('#toast');t.hidden=false;t.textContent=text;t.classList.toggle('err',err);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true},3800);}
+let noticeSeq=0;
+function clearFormNotice(form){
+ const bar=form?.querySelector('[data-app-notice]');if(!bar)return;
+ for(const field of form.querySelectorAll('[data-app-invalid]')){
+  field.removeAttribute('aria-invalid');field.removeAttribute('data-app-invalid');
+  const rest=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(x=>x&&x!==bar.id);
+  if(rest.length)field.setAttribute('aria-describedby',rest.join(' '));else field.removeAttribute('aria-describedby');
+ }bar.remove();
+}
+function formNotice(form,message,field){
+ clearFormNotice(form);
+ const bar=document.createElement('div');bar.id='app-notice-'+(++noticeSeq);bar.className='app-notice';bar.dataset.appNotice='';bar.setAttribute('role','alert');
+ const icon=document.createElement('span'); icon.className='app-notice-mark';icon.setAttribute('aria-hidden','true');icon.textContent='✦';
+ const body=document.createElement('div'), label=document.createElement('strong'), copy=document.createElement('p');
+ label.textContent='REVISAR ANTES DE SEGUIR';copy.textContent=message;body.append(label,copy);bar.append(icon,body);form.prepend(bar);
+ if(field){field.setAttribute('aria-invalid','true');field.dataset.appInvalid='';field.setAttribute('aria-describedby',((field.getAttribute('aria-describedby')||'')+' '+bar.id).trim());}
+}
+function validateNotice(field){
+ switch(field.name){
+  case 'person':return 'Escribe tu nombre para continuar.';
+  case 'pin':case 'pin2':return 'Introduce un PIN de 4 cifras.';
+  case 'name':return 'Escribe un nombre para el grupo.';
+  case 'budget':return 'Introduce un presupuesto entre 1 y 1.000 €.';
+  case 'date':return 'Introduce una fecha válida.';
+  case 'text':return 'Escribe un mensaje antes de enviarlo.';
+  default:return 'Revisa el campo marcado para continuar.';
+ }
+}
+document.addEventListener('invalid',e=>{
+ const field=e.target,form=field?.form;if(!form?.dataset?.form)return;e.preventDefault();
+ const first=Array.from(form.elements).find(x=>x.willValidate&&x.validity&&!x.validity.valid);
+ if(first!==field)return; formNotice(form,validateNotice(field),field);field.focus({preventScroll:true});
+},true);
+document.addEventListener('input',e=>{const form=e.target?.form;if(form?.dataset?.form)clearFormNotice(form);});
+function toast(text,err=false){if(err&&$('#modal').open){const form=$('#modal form[data-form]');if(form){formNotice(form,text);return;}}const t=$('#toast');t.hidden=false;t.textContent=text;t.classList.toggle('err',err);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true},3800);}
 function execute(fn){if(busy)return;busy=true;return Promise.resolve().then(fn).catch(e=>toast(e.message||'Algo no ha ido bien.',true)).finally(()=>busy=false);}
 function change(t){tab=t;paint();$('#main').focus({preventScroll:true});}
 function soundOn(v=sound){sound=v;write('-sound',sound);const b=$('#sound');b.setAttribute('aria-pressed',String(sound));b.setAttribute('aria-label',sound?'Silenciar sonido':'Activar sonido');}
