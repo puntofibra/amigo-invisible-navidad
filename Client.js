@@ -13,12 +13,14 @@ const du=t=>new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short'}).forma
 const dt=d=>d?du(d+'T12:00:00'):'Por decidir';
 const first=n=>esc(Array.from(n||'?')[0].toUpperCase());
 const pName=id=>esc(board.people.find(x=>x.id===id)?.name||'Participante');
-function localCall(){throw Error('El sitio público solo usa el acceso de participantes.');}
+const BROWSER_KEY='aip-admin-browser-key-v1';
+const browserKey=()=>{try{return localStorage.getItem(BROWSER_KEY)||'';}catch{return '';}};
+function localCall(){throw Error('El sitio público no admite un sorteo local.');}
 async function remote(action,input){
- const allowed=['login','changeFirst','view','wishes','message','pick'];
+ const allowed=['login','changeFirst','view','wishes','message','pick','pairExchange','ownerFinish','register','removeParticipant','exclude','removeRule','startTable'];
  if(!allowed.includes(action))return {error:'Acción no disponible en este acceso.'};
  try{
-  const res=await fetch(window.AIP_HTTP,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,input}),signal:AbortSignal.timeout(18000)});
+  const res=await fetch(window.AIP_HTTP,{method:'POST',credentials:'omit',cache:'no-store',redirect:'follow',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,input:{...input,deviceKey:browserKey()}}),signal:AbortSignal.timeout(18000)});
   if(!res.ok)throw Error('HTTP '+res.status);
   return await res.json();
  }catch{throw Error('No se pudo conectar con el sorteo. Prueba de nuevo en unos segundos.');}
@@ -29,6 +31,11 @@ async function request(a,d={}){
   if(r?.error)throw Error(r.error);
   if(r.changeRequired){firstPin(r.name,r.ticket);return r;}
   if(r.needsOwnerPin){ownerPin(r.ticket);return r;}
+  if(r.pairTicket){
+    const url=new URL(window.AIP_PUBLIC);if(url.href!=='https://puntofibra.github.io/amigo-invisible-navidad/'||!/^[a-f0-9]{64}$/.test(r.pairTicket))throw Error('No se pudo preparar la vinculación.');
+    url.hash='vincular='+r.pairTicket;
+    modal('Vincular este navegador','<p class="prose">Abre GitHub en este mismo navegador. El botón es de un solo uso y caduca en ocho minutos.</p><div class="chipbar"><a class="btn gold" target="_blank" rel="noopener noreferrer" href="'+esc(url.href)+'">Abrir GitHub y vincular</a></div>');return r;
+  }
   if(r.needsPin){board=null;paint();setupPin(r.name);return r;}
   board=r.board;
   if(server&&a==='create')configured=true;
@@ -71,7 +78,7 @@ document.addEventListener('invalid',e=>{
 document.addEventListener('input',e=>{const form=e.target?.form;if(form?.dataset?.form)clearFormNotice(form);});
 function toast(text,err=false){if(err&&$('#modal').open){const form=$('#modal form[data-form]');if(form){formNotice(form,text);return;}}const t=$('#toast');t.hidden=false;t.textContent=text;t.classList.toggle('err',err);clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true},3800);}
 function execute(fn){if(busy)return;busy=true;return Promise.resolve().then(fn).catch(e=>toast(e.message||'Algo no ha ido bien.',true)).finally(()=>busy=false);}
-function change(t){tab=t;paint();$('#main').focus({preventScroll:true});}
+function change(t){if(board?.participant===false&&['wishes','chat'].includes(t))t='home';tab=t;paint();$('#main').focus({preventScroll:true});}
 function soundOn(v=sound){sound=v;write('-sound',sound);const b=$('#sound');b.setAttribute('aria-pressed',String(sound));b.setAttribute('aria-label',sound?'Silenciar sonido':'Activar sonido');}
 function armSound(){if(!sound)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){audio=audio||new AC();audio.resume().catch(()=>{});}}catch{}}
 function revealPaper(celebrate){
@@ -97,9 +104,9 @@ const foliage='<svg viewBox="0 0 220 110" class="foliage" aria-hidden="true"><g 
 function paperMarkup(id,i,open){return '<button class="paper paper-'+(i%5)+'" type="button" data-action="pick" data-slot="'+esc(id)+'" aria-label="Coger papelito '+esc(id)+'" '+(open?'':'disabled')+'><span class="paper-face"><span class="paper-fold"></span><span class="paper-wax" aria-hidden="true">✦</span><span class="paper-num">'+esc(String(id).padStart(2,'0'))+'</span></span></button>';}
 function tableMarkup(){
  const t=board.table||{slots:[],total:board.people.length,live:false,legacy:board.drawn};
- const canPick=t.live&&!board.recipient&&t.slots.length>0;
+ const canPick=t.live&&board.participant!==false&&!board.recipient&&t.slots.length>0;
  let state='ESPERANDO A MANU',desc='Los papelitos están boca abajo. Podrás elegir el tuyo cuando Manu abra la mesa.';
- if(t.live&&t.slots.length){state='SORTEO ABIERTO';desc=board.recipient?'Ya has elegido tu papelito. Puedes volver a abrirlo cuando quieras.':'Elige un papelito. Solo tú verás el nombre que te ha tocado.';}
+ if(t.live&&t.slots.length){state='SORTEO ABIERTO';desc=board.participant===false?'La mesa está abierta para los participantes. Admin no coge papelito.':board.recipient?'Ya has elegido tu papelito. Puedes volver a abrirlo cuando quieras.':'Elige un papelito. Solo tú verás el nombre que te ha tocado.';}
  if((t.live&&!t.slots.length)||t.legacy){state='SORTEO COMPLETADO';desc='Ya se han cogido todos los papelitos de la mesa.';}
  const snow='<div class="table-snow" aria-hidden="true">'+Array.from({length:18},(_,i)=>'<i style="--x:'+(i*47%100)+'%;--y:'+(i*29%100)+'%;--d:'+(3+i%6)+'s;--delay:-'+(i%7)+'.3s"></i>').join('')+'</div>';
  return '<section class="draw-table '+(canPick?'table-live':'')+'" aria-labelledby="table-title"><div class="top-flourish">'+foliage+foliage+'</div>'+snow+
@@ -114,7 +121,7 @@ function tableMarkup(){
 function dashboard(){return tableMarkup()+
  '<div class="card-grid">'+strip('Participantes',board.people.length+' personas','♧')+strip('Presupuesto',fmt.format(board.budget),'◇')+strip('Intercambio',dt(board.date),'◷')+'</div>'+
  '<div class="columns"><section class="panel"><div class="panel-head"><h2>Participantes</h2>'+btn('tab-people','Ver todos')+'</div>'+participantRows(board.people.slice(0,4))+(board.admin&&!board.drawn?'<div class="chipbar">'+btn('register','Añadir participante','outline')+'</div>':'')+'</section>'+
- panel('El intercambio','<p class="prose">El nombre se abre en privado. Tu lista de deseos solo la ve la persona que te regala.</p><div class="chipbar">'+btn('tab-wishes','Ver mis deseos')+'</div>')+'</div>';}
+ panel('El intercambio',board.participant===false?'<p class="prose">Admin abre la mesa y gestiona el grupo. El resultado de cada participante es privado.</p>':'<p class="prose">El nombre se abre en privado. Tu lista de deseos solo la ve la persona que te regala.</p><div class="chipbar">'+btn('tab-wishes','Ver mis deseos')+'</div>')+'</div>';}
 const opts=()=>board.people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
 function people(){return '<div class="columns">'+panel('Participantes',participantRows(board.people,true)+(board.admin&&!board.drawn?'<div class="chipbar">'+btn('register','Añadir participante','gold')+btn('share-entry','Compartir enlace')+'</div>':''))+
   (board.admin?panel('Administración','<p class="prose">Las exclusiones son direccionales: si A no puede regalar a B, la regla inversa se añade por separado.</p>'+
@@ -127,7 +134,7 @@ function chat(){if(!board.recipient)return panel('Conversaciones secretas','<p c
   const list=board.threads.find(x=>x.id===thread)?.messages||[];
   return panel('Conversaciones secretas','<div class="chipbar"><button class="btn '+(thread==='gift'?'gold':'outline')+'" data-action="gift">A quien regalo</button>'+(board.threads.some(t=>t.id==='secret')?'<button class="btn '+(thread==='secret'?'gold':'outline')+'" data-action="secret">Quien me regala</button>':'')+btn('refresh','Actualizar')+'</div><p class="prose">No compartas datos personales ni pistas si quieres mantener la sorpresa.</p><div class="chat-list">'+(list.length?list.map(m=>'<div class="bubble '+(m.mine?'mine':'')+'">'+esc(m.text)+'</div>').join(''):'<p class="muted">Todavía no hay mensajes.</p>')+'</div><form class="form" data-form="message"><label>Mensaje<input name="text" required maxlength="180" placeholder="Una pista, una talla, un detalle…"></label><div class="actions"><button class="btn gold">Enviar</button></div></form>');
 }
-function groupList(){return panel('Mis grupos','<p class="prose">Abre un grupo guardado en este dispositivo o crea uno nuevo.</p>'+groups.map(g=>'<div class="row"><span>'+esc(g.name)+'</span><button class="btn outline" data-action="open" data-id="'+esc(g.id)+'">Abrir</button></div>').join('')+'<div class="chipbar">'+(member||configured?'':btn('create','Crear un grupo','gold'))+btn(active?'sign-out':'sign-in',active?'Cerrar sesión':'Entrar con PIN')+''+'</div>');}
+function groupList(){return panel('Mis grupos','<p class="prose">Abre un grupo guardado en este dispositivo o crea uno nuevo.</p>'+groups.map(g=>'<div class="row"><span>'+esc(g.name)+'</span><button class="btn outline" data-action="open" data-id="'+esc(g.id)+'">Abrir</button></div>').join('')+'<div class="chipbar">'+(member||configured?'':btn('create','Crear un grupo','gold'))+btn(active?'sign-out':'sign-in',active?'Cerrar sesión':'Entrar con PIN')+(server&&!member&&configured?btn('pair-issue','Vincular GitHub'):'')+'</div>');}
 function paint(){
   const me=board?.people.find(p=>p.id===board.me);
   $('#profile').textContent=me?.name||'Mi cuenta';$('#role').textContent=board?(board.admin?'Organizador':'Participante'):'Sin grupo';$('#avatar').textContent=(me?.name||'?')[0];
@@ -138,6 +145,7 @@ function paint(){
   if(member)controls.forEach(x=>x.hidden=true);
   const exit=$('#member-exit');if(exit)exit.hidden=!(member&&active);
   $('.sidebar nav').hidden=member&&!board;$('.navcap').hidden=member&&!board;
+  document.querySelectorAll('.nav[data-tab="wishes"],.nav[data-tab="chat"]').forEach(x=>{x.hidden=board?.participant===false;});
   const head='<div class="main-title"><div><div class="micro">'+(tab==='home'?'CELEBRACIONES':esc(board?.name||'CELEBRACIONES'))+'</div><h1>'+esc(tab==='home'?(board?.name||'Amigo Invisible'):heads[tab])+'</h1></div>'+(label?'<span class="mode">'+label+'</span>':'')+'</div>';
   if(tab==='groups'&&!member){$('#main').innerHTML=head+groupList();return;}
   if(!board&&tab!=='home'){
@@ -149,7 +157,7 @@ function paint(){
     $('#main').innerHTML=head+panel(empty[0],'<p class="prose">'+empty[1]+'</p><div class="chipbar">'+btn('sign-in','Entrar con nombre y PIN','gold')+(!member&&!configured&&tab==='people'?btn('create','Crear el grupo'):'')+'</div>');
     return;
   }
-  if(!board){$('#main').innerHTML=head+'<section class="hero"><div class="hero-content"><span class="micro">✦ &nbsp; EDICIÓN PRO</span><h2>Que empiece <em>la magia.</em></h2><p>Un grupo, nombres secretos y una sorpresa para cada persona.</p>'+btn('sign-in','Entrar con nombre y PIN','gold')+(server&&!member&&configured?' '+btn('owner-recover','Recuperar mi PIN'):'')+(member||configured?'':' '+btn('create','Crear grupo'))+'</div>'+art+'</section>';return;}
+  if(!board){$('#main').innerHTML=head+'<section class="hero"><div class="hero-content"><span class="micro">✦ &nbsp; EDICIÓN PRO</span><h2>Que empiece <em>la magia.</em></h2><p>Un grupo, nombres secretos y una sorpresa para cada persona.</p>'+btn('sign-in','Entrar con nombre y PIN','gold')+(server&&!member&&configured?' '+btn('pair-issue','Vincular GitHub')+' '+btn('owner-recover','Recuperar mi PIN'):'')+(member||configured?'':' '+btn('create','Crear grupo'))+'</div>'+art+'</section>';return;}
   const views={home:dashboard,people,wishes,chat,};
   $('#main').innerHTML=head+(views[tab]||dashboard)();
   const chatbox=$('.chat-list');if(chatbox)chatbox.scrollTop=chatbox.scrollHeight;
@@ -157,11 +165,11 @@ function paint(){
 const nameInput=(name='')=>'<label>Tu nombre<input name="person" required minlength="2" maxlength="40" autocomplete="username" value="'+esc(name)+'"></label>';
 const pinInput=(name,label,autocomplete='new-password')=>'<label>'+label+'<input type="password" name="'+name+'" required inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="'+autocomplete+'" placeholder="4 cifras"></label>';
 const pinPair=()=>'<div class="split">'+pinInput('pin','PIN de 4 cifras')+pinInput('pin2','Repite el PIN')+'</div>';
-function create(){if(member||configured)return;modal('Crear el grupo','<form class="form" data-form="create">'+(server?'<input type="hidden" name="person" value="Manu"><p class="prose">Organizador: <strong>Manu</strong>. Elige aquí tu PIN de administrador.</p>':nameInput())+pinPair()+'<label>Nombre del grupo<input name="name" required minlength="2" maxlength="60" placeholder="Navidad en casa"></label><div class="split"><label>Presupuesto (€)<input name="budget" type="number" min="1" max="1000" step=".01" required value="25"></label><label>Fecha del regalo<input name="date" type="date"></label></div><div class="actions"><button class="btn gold">Crear grupo</button></div></form>');}
+function create(){if(member||configured)return;modal('Crear el grupo','<form class="form" data-form="create">'+(server?'<input type="hidden" name="person" value="admin"><p class="prose">Cuenta: <strong>admin</strong>. Elige aquí tu PIN de administrador.</p>':nameInput())+pinPair()+'<label>Nombre del grupo<input name="name" required minlength="2" maxlength="60" placeholder="Navidad en casa"></label><div class="split"><label>Presupuesto (€)<input name="budget" type="number" min="1" max="1000" step=".01" required value="25"></label><label>Fecha del regalo<input name="date" type="date"></label></div><div class="actions"><button class="btn gold">Crear grupo</button></div></form>');}
 function register(){modal('Registrar un participante','<p class="prose">Pon el nombre con el que entrará y un PIN inicial de cuatro cifras. Dáselos junto con el enlace general. En su primer acceso elegirá otro PIN.</p><form class="form" data-form="register">'+nameInput()+pinInput('pin','PIN inicial de 4 cifras')+'<div class="actions"><button class="btn gold">Registrar participante</button></div></form>')}
 function firstPin(name,ticket){modal('Cambia tu PIN inicial','<p class="prose">Hola, '+esc(name)+'. Antes de entrar al grupo elige un PIN distinto del que te dio el administrador.</p><form class="form" data-form="changeFirst"><input type="hidden" name="ticket" value="'+esc(ticket)+'">'+pinPair()+'<div class="actions"><button class="btn gold">Guardar mi PIN y entrar</button></div></form>')}
-function ownerPin(ticket){modal('Elige tu PIN de Manu','<p class="prose">Confirma un PIN nuevo. El provisional dejará de funcionar y conservarás el grupo y tu papelito.</p><form class="form" data-form="ownerFinish"><input type="hidden" name="ticket" value="'+esc(ticket)+'">'+pinPair()+'<div class="actions"><button class="btn gold">Guardar PIN y entrar</button></div></form>');}
-function signIn(){modal('Entrar a mis grupos','<form class="form" data-form="login">'+nameInput(server&&!member?'Manu':'')+pinInput('pin','Tu PIN de 4 cifras','current-password')+'<div class="actions"><button class="btn gold">Entrar</button></div></form>');}
+function ownerPin(ticket){modal('Elige el PIN de admin','<p class="prose">Confirma un PIN nuevo. El provisional dejará de funcionar y conservarás el grupo.</p><form class="form" data-form="ownerFinish"><input type="hidden" name="ticket" value="'+esc(ticket)+'">'+pinPair()+'<div class="actions"><button class="btn gold">Guardar PIN y entrar</button></div></form>');}
+function signIn(){modal('Entrar a mis grupos','<form class="form" data-form="login">'+nameInput(server&&!member?'admin':'')+pinInput('pin','Tu PIN de 4 cifras','current-password')+'<div class="actions"><button class="btn gold">Entrar</button></div></form>');}
 function setupPin(name){modal('Protege tu acceso','<p class="prose">Antes de seguir, configura tu nombre y PIN. Lo usarás la próxima vez que entres.</p><form class="form" data-form="setupPin">'+nameInput(name)+pinPair()+'<div class="actions"><button class="btn gold">Guardar mi PIN</button></div></form>');}
 function shareEntry(){
  const v=mode==='live'?window.AIP_PUBLIC:location.href;
@@ -186,7 +194,7 @@ function removePerson(el){
 }
 const actions={
  'remove-participant':removePerson,
- close,create,'sign-in':signIn,'owner-recover':()=>execute(()=>request('ownerBegin')),'sign-out':()=>{active=null;board=null;groups=[];write(listKey(),[]);change('home');toast('Sesión cerrada en este dispositivo.');},register,'share-entry':shareEntry,
+ close,create,'sign-in':signIn,'pair-issue':()=>execute(()=>request('pairIssue')),'owner-recover':()=>execute(()=>request('ownerBegin')),'sign-out':()=>{active=null;board=null;groups=[];write(listKey(),[]);change('home');toast('Sesión cerrada en este dispositivo.');},register,'share-entry':shareEntry,
  'start-table':()=>execute(async()=>{await request('startTable');change('home');toast('Mesa abierta. Ya se puede elegir un papelito.');}),
  pick:el=>{
    if(busy||el.disabled)return;armSound();const slot=el.dataset.slot;
@@ -208,7 +216,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-action],[d
 });
 document.addEventListener('submit',e=>{const a=e.target.dataset.form;if(!a)return;e.preventDefault();
   const d=Object.fromEntries(new FormData(e.target));if(a==='wishes')d.list=d.list.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(a==='message')d.thread=thread;
-  execute(async()=>{const r=await request(a,d);if(r.changeRequired||r.needsOwnerPin)return;if(a==='register'||a==='removeParticipant'){close();change('people');toast(a==='register'?'Participante registrado.':'Participante eliminado.');return;}if(['create','login','setupPin','changeFirst','ownerFinish'].includes(a)){close();change('home');toast({create:'Grupo creado.',login:'Has iniciado sesión.',setupPin:'PIN guardado.',changeFirst:'PIN cambiado. Ya puedes entrar con él.',ownerFinish:'PIN de Manu guardado. Ya puedes entrar.'}[a]);}
+  execute(async()=>{const r=await request(a,d);if(r.changeRequired||r.needsOwnerPin)return;if(a==='register'||a==='removeParticipant'){close();change('people');toast(a==='register'?'Participante registrado.':'Participante eliminado.');return;}if(['create','login','setupPin','changeFirst','ownerFinish'].includes(a)){close();change('home');toast({create:'Grupo creado.',login:'Has iniciado sesión.',setupPin:'PIN guardado.',changeFirst:'PIN cambiado. Ya puedes entrar con él.',ownerFinish:'PIN de admin guardado. Ya puedes entrar.'}[a]);}
     else toast(a==='message'?'Mensaje enviado.':a==='exclude'?'Exclusión guardada.':'Deseos guardados.');});
 });
 $('#new').addEventListener('click',create);$('#sound').addEventListener('click',()=>{soundOn(!sound);if(sound)chime();toast(sound?'Sonido activado.':'Sonido silenciado.');});soundOn();
@@ -231,5 +239,5 @@ async function refreshTable(){
 window.setInterval(refreshTable,6000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTable();});
 window.addEventListener('storage',e=>{if(mode==='demo'&&e.key===key+'-state')refreshTable();});
-paint();execute(async()=>{if(server&&!member){const status=await remote('bootstrap',{});configured=!!status.configured;}await setMode(mode);});
+paint();execute(async()=>{const m=location.hash.match(/^#vincular=([a-f0-9]{64})$/);if(m){history.replaceState(null,'',location.pathname+location.search);const linked=await remote('pairExchange',{ticket:m[1]});if(linked.error)throw Error(linked.error);try{localStorage.setItem(BROWSER_KEY,linked.deviceKey);if(browserKey()!==linked.deviceKey)throw Error();}catch{throw Error('No se puede guardar la vinculación en este navegador. Abre el enlace en Safari o Chrome normal.');}toast('Navegador vinculado. Ya puedes entrar como admin.');}if(server&&!member){const status=await remote('bootstrap',{});configured=!!status.configured;}await setMode(mode);});
 })();
